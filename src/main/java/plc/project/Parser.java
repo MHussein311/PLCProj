@@ -1,6 +1,10 @@
 package plc.project;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The parser takes the sequence of tokens emitted by the lexer and turns that
@@ -52,7 +56,34 @@ public final class Parser {
      * statement, then it is an expression/assignment statement.
      */
     public Ast.Statement parseStatement() throws ParseException {
-        throw new UnsupportedOperationException(); //TODO
+        Ast.Expression expression = parseExpression();
+        Ast.Statement statement;
+        if (match("=")) {
+            if (!tokens.has(0) || peek(";")) {
+                int index = tokens.has(0) ? tokens.get(0).getIndex() :
+                        tokens.get(-1).getIndex() + tokens.get(-1).getLiteral().length();
+                throw new ParseException("Missing value in assignment.", index);
+            }
+            Ast.Expression value = parseExpression();
+            if (!match(";")) {
+                int index = tokens.has(0) ? tokens.get(0).getIndex() :
+                        tokens.get(-1).getIndex() + tokens.get(-1).getLiteral().length();
+                throw new ParseException("Expected ';' after assignment.", index);
+            }
+            statement = new Ast.Statement.Assignment(expression, value);
+        } else {
+            if (!match(";")) {
+                int index = tokens.has(0) ? tokens.get(0).getIndex() :
+                        tokens.get(-1).getIndex() + tokens.get(-1).getLiteral().length();
+                throw new ParseException("Expected ';' after expression.", index);
+            }
+            statement = new Ast.Statement.Expression(expression);
+        }
+        if (hasTokens()) {
+            throw new ParseException("Extraneous input after statement.",
+                    tokens.get(0).getIndex());
+        }
+        return statement;
     }
 
     /**
@@ -104,66 +135,202 @@ public final class Parser {
      * Parses the {@code expression} rule.
      */
     public Ast.Expression parseExpression() throws ParseException {
-        throw new UnsupportedOperationException(); //TODO
+        return parseLogicalExpression();
     }
 
     /**
      * Parses the {@code logical-expression} rule.
      */
     public Ast.Expression parseLogicalExpression() throws ParseException {
-        throw new UnsupportedOperationException(); //TODO
+        Ast.Expression left = parseComparisonExpression();
+        while (peek("AND") || peek("OR")) {
+            Token operator = tokens.get(0);
+            match(operator.getLiteral());
+            Ast.Expression right = parseComparisonExpression();
+            left = new Ast.Expression.Binary(operator.getLiteral(), left, right);
+        }
+        return left;
     }
 
     /**
-     * Parses the {@code equality-expression} rule.
+     * Parses the {@code comparison-expression} rule. (Renamed from equality)
      */
-    public Ast.Expression parseEqualityExpression() throws ParseException {
-        throw new UnsupportedOperationException(); //TODO
+    public Ast.Expression parseComparisonExpression() throws ParseException {
+        Ast.Expression left = parseAdditiveExpression();
+        while (peek("<") || peek("<=") || peek(">") || peek(">=") || peek("==") || peek("!=")) {
+            Token operator = tokens.get(0);
+            match(operator.getLiteral());
+            Ast.Expression right = parseAdditiveExpression();
+            left = new Ast.Expression.Binary(operator.getLiteral(), left, right);
+        }
+        return left;
     }
 
     /**
      * Parses the {@code additive-expression} rule.
      */
     public Ast.Expression parseAdditiveExpression() throws ParseException {
-        throw new UnsupportedOperationException(); //TODO
+        Ast.Expression left = parseMultiplicativeExpression();
+        while (peek("+") || peek("-")) {
+            Token operator = tokens.get(0);
+            match(operator.getLiteral());
+            Ast.Expression right = parseMultiplicativeExpression();
+            left = new Ast.Expression.Binary(operator.getLiteral(), left, right);
+        }
+        return left;
     }
 
     /**
      * Parses the {@code multiplicative-expression} rule.
      */
     public Ast.Expression parseMultiplicativeExpression() throws ParseException {
-        throw new UnsupportedOperationException(); //TODO
+        Ast.Expression left = parseSecondaryExpression();
+        while (peek("*") || peek("/")) {
+            Token operator = tokens.get(0);
+            match(operator.getLiteral());
+            Ast.Expression right = parseSecondaryExpression();
+            left = new Ast.Expression.Binary(operator.getLiteral(), left, right);
+        }
+        return left;
     }
 
     /**
      * Parses the {@code secondary-expression} rule.
      */
     public Ast.Expression parseSecondaryExpression() throws ParseException {
-        throw new UnsupportedOperationException(); //TODO
+        Ast.Expression receiver = parsePrimaryExpression();
+        while (match(".")) {
+            if (!peek(Token.Type.IDENTIFIER)) {
+                int index = tokens.has(0) ? tokens.get(0).getIndex() :
+                        tokens.get(-1).getIndex() + tokens.get(-1).getLiteral().length();
+                throw new ParseException("Expected identifier for field or method name.", index);
+            }
+            Token name = tokens.get(0);
+            match(Token.Type.IDENTIFIER);
+            if (match("(")) {
+                List<Ast.Expression> args = new ArrayList<>();
+                if (!match(")")) {
+                    do {
+                        args.add(parseExpression());
+                    } while (match(","));
+                    if (!match(")")) {
+                        int index = tokens.has(0) ? tokens.get(0).getIndex() :
+                                tokens.get(-1).getIndex() + tokens.get(-1).getLiteral().length();
+                        throw new ParseException("Expected ')' or ',' in argument list.", index);
+                    }
+                }
+                receiver = new Ast.Expression.Function(Optional.of(receiver), name.getLiteral(), args);
+            } else {
+                receiver = new Ast.Expression.Access(Optional.of(receiver), name.getLiteral());
+            }
+        }
+        return receiver;
     }
 
     /**
-     * Parses the {@code primary-expression} rule. This is the top-level rule
-     * for expressions and includes literal values, grouping, variables, and
-     * functions. It may be helpful to break these up into other methods but is
-     * not strictly necessary.
+     * Parses the {@code primary-expression} rule.
      */
     public Ast.Expression parsePrimaryExpression() throws ParseException {
-        throw new UnsupportedOperationException(); //TODO
+        if (match("NIL")) {
+            return new Ast.Expression.Literal(null);
+        }
+        if (match("TRUE")) {
+            return new Ast.Expression.Literal(Boolean.TRUE);
+        }
+        if (match("FALSE")) {
+            return new Ast.Expression.Literal(Boolean.FALSE);
+        }
+        if (peek(Token.Type.INTEGER)) {
+            Token token = tokens.get(0);
+            match(Token.Type.INTEGER);
+            return new Ast.Expression.Literal(new BigInteger(token.getLiteral()));
+        }
+        if (peek(Token.Type.DECIMAL)) {
+            Token token = tokens.get(0);
+            match(Token.Type.DECIMAL);
+            return new Ast.Expression.Literal(new BigDecimal(token.getLiteral()));
+        }
+        if (peek(Token.Type.CHARACTER)) {
+            Token token = tokens.get(0);
+            match(Token.Type.CHARACTER);
+            String literal = token.getLiteral();
+            literal = literal.substring(1, literal.length() - 1);
+            literal = literal.replace("\\b", "\b").replace("\\n", "\n")
+                    .replace("\\r", "\r").replace("\\t", "\t").replace("\\'", "'")
+                    .replace("\\\"", "\"").replace("\\\\", "\\");
+            return new Ast.Expression.Literal(literal.charAt(0));
+        }
+        if (peek(Token.Type.STRING)) {
+            Token token = tokens.get(0);
+            match(Token.Type.STRING);
+            String literal = token.getLiteral();
+            literal = literal.substring(1, literal.length() - 1);
+            literal = literal.replace("\\b", "\b").replace("\\n", "\n")
+                    .replace("\\r", "\r").replace("\\t", "\t").replace("\\'", "'")
+                    .replace("\\\"", "\"").replace("\\\\", "\\");
+            return new Ast.Expression.Literal(literal);
+        }
+        if (peek(Token.Type.IDENTIFIER)) {
+            Token name = tokens.get(0);
+            match(Token.Type.IDENTIFIER);
+            if (match("(")) {
+                List<Ast.Expression> args = new ArrayList<>();
+                if (!match(")")) {
+                    do {
+                        args.add(parseExpression());
+                    } while (match(","));
+                    if (!match(")")) {
+                        int index = tokens.has(0) ? tokens.get(0).getIndex() :
+                                tokens.get(-1).getIndex() + tokens.get(-1).getLiteral().length();
+                        throw new ParseException("Expected ')' or ',' in argument list.", index);
+                    }
+                }
+                return new Ast.Expression.Function(Optional.empty(), name.getLiteral(), args);
+            }
+            return new Ast.Expression.Access(Optional.empty(), name.getLiteral());
+        }
+        if (match("(")) {
+            Ast.Expression expression = parseExpression();
+            if (!match(")")) {
+                int index = tokens.has(0) ? tokens.get(0).getIndex() :
+                        tokens.get(-1).getIndex() + tokens.get(-1).getLiteral().length();
+                throw new ParseException("Expected ')' after grouped expression.", index);
+            }
+            return new Ast.Expression.Group(expression);
+        }
+        int index = tokens.has(0) ? tokens.get(0).getIndex()
+                : (tokens.index > 0 ? tokens.get(-1).getIndex() + tokens.get(-1).getLiteral().length() : 0);
+        throw new ParseException("Invalid primary expression.", index);
+    }
+
+    /**
+     * Returns true if the parser has more tokens to consume.
+     */
+    public boolean hasTokens() {
+        return tokens.has(0);
     }
 
     /**
      * As in the lexer, returns {@code true} if the current sequence of tokens
-     * matches the given patterns. Unlike the lexer, the pattern is not a regex;
-     * instead it is either a {@link Token.Type}, which matches if the token's
-     * type is the same, or a {@link String}, which matches if the token's
-     * literal is the same.
-     *
-     * In other words, {@code Token(IDENTIFIER, "literal")} is matched by both
-     * {@code peek(Token.Type.IDENTIFIER)} and {@code peek("literal")}.
+     * matches the given patterns.
      */
     private boolean peek(Object... patterns) {
-        throw new UnsupportedOperationException(); //TODO (in lecture)
+        for (int i = 0; i < patterns.length; i++) {
+            if (!tokens.has(i)) {
+                return false;
+            } else if (patterns[i] instanceof Token.Type) {
+                if (tokens.get(i).getType() != patterns[i]) {
+                    return false;
+                }
+            } else if (patterns[i] instanceof String) {
+                if (!tokens.get(i).getLiteral().equals(patterns[i])) {
+                    return false;
+                }
+            } else {
+                throw new AssertionError("Invalid pattern object: " + patterns[i].getClass());
+            }
+        }
+        return true;
     }
 
     /**
@@ -171,11 +338,16 @@ public final class Parser {
      * and advances the token stream.
      */
     private boolean match(Object... patterns) {
-        throw new UnsupportedOperationException(); //TODO (in lecture)
+        boolean peek = peek(patterns);
+        if (peek) {
+            for (int i = 0; i < patterns.length; i++) {
+                tokens.advance();
+            }
+        }
+        return peek;
     }
 
     private static final class TokenStream {
-
         private final List<Token> tokens;
         private int index = 0;
 
@@ -203,7 +375,5 @@ public final class Parser {
         public void advance() {
             index++;
         }
-
     }
-
 }
