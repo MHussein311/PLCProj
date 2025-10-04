@@ -498,9 +498,9 @@ final class ParserTests {
         test(tokens, null, (Function<Parser, Ast>) (Parser p) -> {
             if (test.contains("Source")) {
                 return p.parseSource();
-            } else if (test.contains("Expression")) { 
+            } else if (test.contains("Expression")) { // Expression-level errors
                 return p.parseExpression();
-            } else { 
+            } else { // Statement-level errors are the default
                 return p.parseStatement();
             }
         });
@@ -508,7 +508,7 @@ final class ParserTests {
 
     private static Stream<Arguments> testException() {
         return Stream.of(
-    
+                // Source Level Errors
                 Arguments.of("Invalid Source (Method Before Field)",
                         Arrays.asList(
                                 new Token(Token.Type.IDENTIFIER, "DEF", 0), new Token(Token.Type.IDENTIFIER, "name", 4),
@@ -520,7 +520,7 @@ final class ParserTests {
                         ParseException.class
                 ),
 
-
+                // Statement Level Errors
                 Arguments.of("Missing Semicolon", Arrays.asList(new Token(Token.Type.IDENTIFIER, "f", 0)), ParseException.class),
                 Arguments.of("Missing Value Assignment", Arrays.asList(new Token(Token.Type.IDENTIFIER, "name", 0), new Token(Token.Type.OPERATOR, "=", 5), new Token(Token.Type.OPERATOR, ";", 6)), ParseException.class),
                 Arguments.of("Missing DO in If", Arrays.asList(new Token(Token.Type.IDENTIFIER, "IF", 0), new Token(Token.Type.IDENTIFIER, "expr", 3)), ParseException.class),
@@ -535,7 +535,7 @@ final class ParserTests {
                 ), ParseException.class),
                 Arguments.of("Missing Value in Return", Arrays.asList(new Token(Token.Type.IDENTIFIER, "RETURN", 0), new Token(Token.Type.OPERATOR, ";", 6)), ParseException.class),
 
-          
+                // Expression Level Errors
                 Arguments.of("Invalid Expression", Arrays.asList(new Token(Token.Type.OPERATOR, "?", 0)), ParseException.class),
                 Arguments.of("Missing Closing Parenthesis Expression", Arrays.asList(new Token(Token.Type.OPERATOR, "(", 0), new Token(Token.Type.IDENTIFIER, "expr", 1)), ParseException.class),
                 Arguments.of("Invalid Closing Parenthesis Expression", Arrays.asList(new Token(Token.Type.OPERATOR, "(", 0), new Token(Token.Type.IDENTIFIER, "expr", 1), new Token(Token.Type.OPERATOR, "]", 5)), ParseException.class),
